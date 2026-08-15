@@ -1,0 +1,28 @@
+services:
+  browsecam:
+    build: .
+    image: ghcr.io/your-org/browsecam:latest
+    container_name: browsecam
+    restart: unless-stopped
+    # Host networking lets the hub see real LAN client addresses, which the
+    # network filter depends on. On Docker Desktop (macOS/Windows) use the
+    # `ports` mapping below instead and widen BROWSECAM_ALLOWED_CIDRS.
+    network_mode: host
+    # ports:
+    #   - "8443:8443"
+    environment:
+      BROWSECAM_PORT: "8443"
+      BROWSECAM_PASSPHRASE: "${BROWSECAM_PASSPHRASE:-}"
+      BROWSECAM_SECRET_KEY: "${BROWSECAM_SECRET_KEY:-}"
+      BROWSECAM_ANALYSIS: "${BROWSECAM_ANALYSIS:-off}"
+      BROWSECAM_MAX_FPS: "${BROWSECAM_MAX_FPS:-15}"
+      BROWSECAM_TLS_CERT: /certs/browsecam-cert.pem
+      BROWSECAM_TLS_KEY: /certs/browsecam-key.pem
+    volumes:
+      # Generate once with: browsecam --tls (writes to ~/.browsecam)
+      - ./certs:/certs:ro
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp

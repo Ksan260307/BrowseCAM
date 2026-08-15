@@ -6,7 +6,9 @@ build-backend = "setuptools.build_meta"
 name = "browsecam"
 version = "1.0.0"
 description = "LAN-only browser surveillance camera hub with a pluggable frame-analysis pipeline"
-readme = "../README.md"
+# Must live inside this directory: setuptools refuses to read files above the
+# project root. The full docs are in the repository README.
+readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [{ name = "BrowseCAM contributors" }]

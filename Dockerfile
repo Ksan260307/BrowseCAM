@@ -26,9 +26,8 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 
-COPY backend/pyproject.toml ./backend/pyproject.toml
+COPY backend/pyproject.toml backend/README.md ./backend/
 COPY backend/browsecam ./backend/browsecam
-COPY README.md ./README.md
 COPY --from=web /build/backend/browsecam/static ./backend/browsecam/static
 
 RUN pip install --no-cache-dir "./backend[tls,analysis]"

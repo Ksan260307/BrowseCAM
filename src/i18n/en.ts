@@ -53,6 +53,8 @@ export const en: Record<TranslationKey, string> = {
   'pairing.copyLink': 'Copy link',
   'pairing.copied': 'Copied',
   'pairing.cancel': 'Cancel',
+  'pairing.restart': 'Make a new code',
+  'pairing.restartHint': 'If it will not connect, start again with a fresh code.',
   'pairing.waiting': 'Waiting for the phone to reply',
   'pairing.done': 'Connected',
   'pairing.reply.title': 'Show this code to the monitor',

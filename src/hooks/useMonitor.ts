@@ -10,6 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { AnalysisPipeline, buildAnalyzer, type AnalysisMode } from '../lib/analysis';
 import { PairingError, decodePairing, encodePairing, newSessionId } from '../lib/pairing';
+import { minifySdp } from '../lib/sdp';
 import { PeerLink, type PeerLinkOptions } from '../lib/peer';
 import type { RemoteAction } from '../lib/control';
 import type { AnalysisEvent, CameraEntry, LinkState } from '../lib/types';
@@ -56,8 +57,13 @@ export function useMonitor(options: UseMonitorOptions): MonitorApi {
 
   const links = useRef(new Map<string, PeerLink>());
   const pendingLink = useRef<PeerLink | null>(null);
-  /** The offer just handed out, used to expand the camera's diffed reply. */
+  /**
+   * The offer exactly as it was transmitted, used to expand the camera's
+   * diffed reply. It must be the sent form, not the raw local description.
+   */
   const pendingOffer = useRef<string>('');
+  /** The raw local description, used to recognise our own subnet. */
+  const pendingLocal = useRef<string>('');
   const busyRef = useRef(false);
   const nameRef = useRef(deviceName);
   nameRef.current = deviceName;
@@ -111,7 +117,8 @@ export function useMonitor(options: UseMonitorOptions): MonitorApi {
       const sdp = await link.createInvite();
       const blob = await encodePairing({ v: 1, k: 'invite', s: id, n: nameRef.current, d: sdp });
       pendingLink.current = link;
-      pendingOffer.current = sdp;
+      pendingOffer.current = minifySdp(sdp);
+      pendingLocal.current = sdp;
       const next: PendingPairing = { id, blob, createdAt: Date.now() };
       setPending(next);
       return next;
@@ -137,7 +144,7 @@ export function useMonitor(options: UseMonitorOptions): MonitorApi {
       try {
         const envelope = await decodePairing(scanned, 'reply', {
           base: pendingOffer.current,
-          ours: pendingOffer.current,
+          ours: pendingLocal.current,
         });
         if (envelope.s && envelope.s !== link.id) {
           setPairingError('pairing.error.mismatch');
@@ -185,6 +192,7 @@ export function useMonitor(options: UseMonitorOptions): MonitorApi {
     pendingLink.current?.close();
     pendingLink.current = null;
     pendingOffer.current = '';
+    pendingLocal.current = '';
     setPending(null);
     setPairingError(null);
   }, []);

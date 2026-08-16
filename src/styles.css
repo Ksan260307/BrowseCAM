@@ -1125,3 +1125,11 @@ h3 {
   color: var(--bc-accent);
   font-weight: 600;
 }
+
+.alert__text {
+  margin: 0 0 8px;
+}
+
+.drawer__footer .local__actions {
+  justify-content: flex-end;
+}

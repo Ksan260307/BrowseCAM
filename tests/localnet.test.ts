@@ -12,6 +12,7 @@ import { describe, expect, it } from 'vitest';
 import { decodePairing, encodePairing } from '../src/lib/pairing';
 import {
   candidateAddresses,
+  minifySdp,
   expandIpv6,
   isLocalCandidate,
   isPrivateAddress,
@@ -280,5 +281,70 @@ describe('pairing on a real home network', () => {
     await expect(decodePairing(blob, 'reply', { base: offer, ours: offer })).rejects.toMatchObject({
       code: 'not-local',
     });
+  });
+});
+
+// --------------------------------------------------------------------------- //
+// The delta base must survive candidate filtering
+// --------------------------------------------------------------------------- //
+describe('a filtered offer still pairs', () => {
+  // Regression: the monitor used to diff against its raw offer while the
+  // camera diffed against the filtered copy it received. When filtering
+  // removed even one candidate the line numbers shifted and the reply was
+  // reconstructed into a plausible-looking but wrong description -- no error,
+  // no connection, and no way for the user to tell why.
+  const rawOffer = sdpWith('192.168.1.9', '2001:0268:9999:8888::5');
+  const answer = sdpWith('192.168.1.23');
+
+  it('gives the camera the text as transmitted, not just the filtered copy', async () => {
+    const invite = await encodePairing({ v: 1, k: 'invite', s: 'x', n: 'PC', d: rawOffer });
+    const decoded = await decodePairing(invite, 'invite');
+    expect(decoded.wire).toBeTruthy();
+    // The filtered copy is what WebRTC uses; the wire copy still has the route
+    // that was removed, and is what both sides can diff against.
+    expect(decoded.d).not.toContain('2001:0268');
+    expect(decoded.wire).toContain('2001:0268');
+  });
+
+  it('round-trips a reply when the offer had a route filtered out', async () => {
+    const invite = await encodePairing({ v: 1, k: 'invite', s: 'x', n: 'PC', d: rawOffer });
+    const seen = await decodePairing(invite, 'invite');
+
+    const reply = await encodePairing(
+      { v: 1, k: 'reply', s: 'x', n: 'C', d: answer },
+      { base: seen.wire },
+    );
+    const back = await decodePairing(reply, 'reply', {
+      base: minifySdp(rawOffer),
+      ours: rawOffer,
+    });
+    expect(back.wire?.trim()).toBe(minifySdp(answer).trim());
+  });
+
+  it('refuses loudly when the two sides hold different bases', async () => {
+    const reply = await encodePairing(
+      { v: 1, k: 'reply', s: 'x', n: 'C', d: answer },
+      { base: minifySdp(sdpWith('192.168.1.9')) },
+    );
+    await expect(
+      decodePairing(reply, 'reply', { base: minifySdp(rawOffer), ours: rawOffer }),
+    ).rejects.toThrow(/different codes/);
+  });
+
+  it('never silently reconstructs something wrong', async () => {
+    // Two bases that differ only by a line: the fingerprint has to catch it.
+    const reply = await encodePairing(
+      { v: 1, k: 'reply', s: 'x', n: 'C', d: answer },
+      { base: minifySdp(sdpWith('192.168.1.9', '10.0.0.5')) },
+    );
+    await expect(
+      decodePairing(reply, 'reply', { base: minifySdp(sdpWith('192.168.1.9')), ours: rawOffer }),
+    ).rejects.toBeTruthy();
+  });
+
+  it('still reads a code that carries no fingerprint', async () => {
+    // Full-description codes have no base at all and must keep working.
+    const invite = await encodePairing({ v: 1, k: 'invite', s: 'x', n: 'PC', d: rawOffer });
+    await expect(decodePairing(invite, 'invite')).resolves.toMatchObject({ s: 'x' });
   });
 });

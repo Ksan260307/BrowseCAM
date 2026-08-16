@@ -55,12 +55,32 @@ describe('decodePayload fuzz', () => {
     await expect(decodePayload(value).catch((error) => Promise.reject(error))).rejects.toBeInstanceOf(CodecError);
   });
 
-  it.each(SEEDS)('survives random base64url bodies (seed %i)', async (seed) => {
+  it.each(SEEDS)('never turns a random deflate body into a usable code (seed %i)', async (seed) => {
     const random = makeRandom(seed);
     for (let round = 0; round < 40; round += 1) {
       const blob = 'z' + randomBase64Url(random, 1 + round);
-      await expect(decodePayload(blob)).rejects.toBeInstanceOf(CodecError);
+      let decoded: string;
+      try {
+        decoded = await decodePayload(blob);
+      } catch (error) {
+        expect(error).toBeInstanceOf(CodecError);
+        continue;
+      }
+      // A short random byte string is occasionally a valid deflate stream --
+      // a stored block decodes to a byte or two. The codec is right to decode
+      // it; what matters is that the pairing layer still refuses the result.
+      expect(typeof decoded).toBe('string');
+      await expect(decodePairing(blob)).rejects.toBeInstanceOf(PairingError);
     }
+  });
+
+  it('refuses a well-formed blob that is not a pairing envelope', async () => {
+    // Deterministic counterpart to the fuzz loop above: this body decodes
+    // cleanly on every platform, so the "decoded but rejected" path is
+    // covered regardless of how a given zlib treats random bytes.
+    const blob = await encodePayload('perfectly valid text, not an envelope');
+    await expect(decodePayload(blob)).resolves.toBe('perfectly valid text, not an envelope');
+    await expect(decodePairing(blob)).rejects.toBeInstanceOf(PairingError);
   });
 
   it.each(SEEDS)('either decodes or throws CodecError on random text (seed %i)', async (seed) => {

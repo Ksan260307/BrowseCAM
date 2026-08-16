@@ -7,7 +7,7 @@
  */
 
 import { CodecError, decodePayload, encodePayload } from './codec';
-import { DeltaError, applyDelta, encodeDelta } from './delta';
+import { DeltaError, applyDelta, encodeDelta, fingerprintBase } from './delta';
 import { candidateAddresses, minifySdp, sanitiseLocalOnly, type SanitiseResult } from './sdp';
 
 /** Bumped when the envelope shape changes incompatibly. */
@@ -45,8 +45,17 @@ export interface PairingEnvelope {
    * `d` remains the fallback when no base is available.
    */
   x?: string;
+  /** Fingerprint of the base a delta was built against. */
+  h?: string;
   /** Milliseconds since the epoch when this code was minted. */
   t?: number;
+  /**
+   * The description exactly as it travelled, before any local filtering.
+   *
+   * Set on decode only. Both devices must diff against byte-identical text, so
+   * this -- not the filtered `d` -- is what a reply uses as its delta base.
+   */
+  wire?: string;
 }
 
 export class PairingError extends Error {
@@ -85,12 +94,18 @@ export async function encodePairing(
   const compact: PairingEnvelope = { ...envelope, t: envelope.t ?? settings.now ?? Date.now() };
   delete compact.d;
   delete compact.x;
+  delete compact.h;
+  delete compact.wire;
 
   if (settings.base) {
-    const delta = encodeDelta(minifySdp(settings.base), sdp);
+    const base = minifySdp(settings.base);
+    const delta = encodeDelta(base, sdp);
     // Only worth it if it actually wins; a pathological diff falls back.
     if (delta.length < sdp.length) {
       compact.x = delta;
+      // Travels with the delta so the far side can prove it holds the same
+      // base rather than reconstructing something plausible but wrong.
+      compact.h = fingerprintBase(base);
       return encodePayload(JSON.stringify(compact));
     }
   }
@@ -160,8 +175,15 @@ export async function decodePairing(
     if (!options.base) {
       throw new PairingError('malformed', 'pairing code needs the original offer to be read');
     }
+    const base = minifySdp(options.base);
+    if (typeof envelope.h === 'string' && envelope.h !== fingerprintBase(base)) {
+      throw new PairingError(
+        'malformed',
+        'the two devices are working from different codes; start the pairing again',
+      );
+    }
     try {
-      description = applyDelta(minifySdp(options.base), envelope.x);
+      description = applyDelta(base, envelope.x);
     } catch (error) {
       throw new PairingError(
         'malformed',
@@ -182,6 +204,9 @@ export async function decodePairing(
   if (!sanitised.ok) {
     throw new PairingError('not-local', reasonMessage(sanitised));
   }
+  // Keep both: `d` is what WebRTC should use, `wire` is what the far side
+  // saw and therefore the only safe base for a reply's delta.
+  const wire = description;
   description = sanitised.sdp;
 
   // A timestamp is optional so older codes stay readable, but a present and
@@ -202,6 +227,7 @@ export async function decodePairing(
     s: typeof envelope.s === 'string' ? envelope.s.slice(0, 16) : '',
     n: typeof envelope.n === 'string' ? sanitiseName(envelope.n) : '',
     d: description,
+    wire,
     ...(issued !== null ? { t: issued } : {}),
   };
 }

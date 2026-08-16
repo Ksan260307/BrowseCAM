@@ -472,6 +472,7 @@ describe('AddCameraDialog', () => {
   function renderDialog(overrides: Partial<Parameters<typeof AddCameraDialog>[0]> = {}) {
     const onSubmit = vi.fn(async () => true);
     const onClose = vi.fn();
+    const onRestart = vi.fn();
     renderWithProviders(
       <AddCameraDialog
         open
@@ -480,11 +481,12 @@ describe('AddCameraDialog', () => {
         busy={false}
         onSubmit={onSubmit}
         onClose={onClose}
+        onRestart={onRestart}
         baseUrl="https://example.test/BrowseCAM/"
         {...overrides}
       />,
     );
-    return { onSubmit, onClose };
+    return { onSubmit, onClose, onRestart };
   }
 
   it('renders nothing while closed', () => {
@@ -552,5 +554,20 @@ describe('AddCameraDialog', () => {
     await userEvent.click(screen.getByTestId('pairing-scrim'));
     await userEvent.click(screen.getByRole('button', { name: ja['pairing.cancel'] }));
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it('offers a fresh code without leaving the dialog', async () => {
+    const { onRestart, onClose } = renderDialog();
+    await userEvent.click(screen.getAllByRole('button', { name: ja['pairing.restart'] })[0]);
+    expect(onRestart).toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('offers the same recovery next to a pairing error', async () => {
+    const { onRestart } = renderDialog({ error: 'pairing.error.expired' });
+    const alert = screen.getAllByRole('alert').find((node) => node.textContent?.includes(ja['pairing.error.expired']));
+    expect(alert).toBeTruthy();
+    await userEvent.click(within(alert!).getByRole('button', { name: ja['pairing.restart'] }));
+    expect(onRestart).toHaveBeenCalled();
   });
 });

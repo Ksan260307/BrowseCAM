@@ -199,7 +199,11 @@ export function useCameraSession(options: UseCameraSessionOptions): CameraSessio
           );
         });
 
+        // The connection uses the filtered offer; the delta must be built
+        // against the unfiltered text the monitor actually sent, or the two
+        // sides diff against different bases.
         const offer = envelope.d ?? '';
+        const offerAsSent = envelope.wire ?? offer;
         const sdp = await link.createReply(offer);
         await link.setMaxBitrate(qualityToBitrate(camera.state.quality, camera.state.resolution));
 
@@ -214,7 +218,7 @@ export function useCameraSession(options: UseCameraSessionOptions): CameraSessio
         // coarse enough for a laptop webcam to read at arm's length.
         const blob = await encodePairing(
           { v: 1, k: 'reply', s: envelope.s, n: nameRef.current, d: sdp },
-          { base: offer },
+          { base: offerAsSent },
         );
         setReply(blob);
         setReplyId(newSessionId());

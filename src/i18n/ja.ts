@@ -51,6 +51,8 @@ export const ja = {
   'pairing.copyLink': 'リンクをコピー',
   'pairing.copied': 'コピーしました',
   'pairing.cancel': 'キャンセル',
+  'pairing.restart': 'コードを作り直す',
+  'pairing.restartHint': 'うまくいかないときは、新しいコードで最初からやり直せます。',
   'pairing.waiting': 'スマホの応答を待っています',
   'pairing.done': '接続しました',
   'pairing.reply.title': 'このQRをモニターに見せてください',

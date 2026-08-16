@@ -17,11 +17,13 @@ interface Props {
   busy: boolean;
   onSubmit: (scanned: string) => Promise<boolean> | boolean;
   onClose: () => void;
+  /** Discard this pairing and mint a fresh code without leaving the dialog. */
+  onRestart: () => void;
   baseUrl?: string;
 }
 
 /** The monitor's two-step pairing flow: show a QR, then read one back. */
-export function AddCameraDialog({ open, pending, error, busy, onSubmit, onClose, baseUrl }: Props) {
+export function AddCameraDialog({ open, pending, error, busy, onSubmit, onClose, onRestart, baseUrl }: Props) {
   const { t } = useI18n();
   const [manual, setManual] = useState('');
   const [copied, setCopied] = useState(false);
@@ -99,9 +101,20 @@ export function AddCameraDialog({ open, pending, error, busy, onSubmit, onClose,
         </header>
 
         {error && (
-          <p className="alert alert--error" role="alert">
-            {t(error as TranslationKey)}
-          </p>
+          <div className="alert alert--error" role="alert">
+            <p className="alert__text">{t(error as TranslationKey)}</p>
+            <button
+              type="button"
+              className="button"
+              onClick={() => {
+                collector.reset();
+                setProgress({ received: 0, total: 0 });
+                onRestart();
+              }}
+            >
+              {t('pairing.restart')}
+            </button>
+          </div>
         )}
 
         <section className="pairing__step">
@@ -180,9 +193,24 @@ export function AddCameraDialog({ open, pending, error, busy, onSubmit, onClose,
         </details>
 
         <footer className="drawer__footer">
-          <button type="button" className="button" onClick={onClose}>
-            {t('pairing.cancel')}
-          </button>
+          <small className="pairing__hint">{t('pairing.restartHint')}</small>
+          <div className="local__actions">
+            <button
+              type="button"
+              className="button"
+              onClick={() => {
+                collector.reset();
+                setProgress({ received: 0, total: 0 });
+                onRestart();
+              }}
+              disabled={busy}
+            >
+              {t('pairing.restart')}
+            </button>
+            <button type="button" className="button" onClick={onClose}>
+              {t('pairing.cancel')}
+            </button>
+          </div>
         </footer>
       </div>
     </div>

@@ -133,3 +133,22 @@ export function deltaSaving(base: string, target: string): number {
   if (target.length === 0) return 0;
   return 1 - encoded.length / target.length;
 }
+
+/**
+ * A short fingerprint of the text a delta was built against.
+ *
+ * Both devices must diff against byte-identical text. When they do not, the
+ * reconstruction silently produces a plausible-looking but wrong description,
+ * and the connection fails with nothing to explain it. Carrying the
+ * fingerprint alongside the delta turns that into an immediate, clear failure.
+ */
+export function fingerprintBase(text: string): string {
+  // FNV-1a, 32-bit: tiny, dependency-free, and more than enough to catch a
+  // base that differs by a line.
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(36);
+}

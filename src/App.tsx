@@ -91,6 +91,11 @@ export function App({ preferences, initialHash, initialRole }: AppProps) {
     monitor.cancelPairing();
   }, [monitor]);
 
+  const restartPairing = useCallback(() => {
+    monitor.cancelPairing();
+    void monitor.beginPairing();
+  }, [monitor]);
+
   const submitPairing = useCallback(
     async (scanned: string) => {
       const ok = await monitor.completePairing(scanned);
@@ -169,6 +174,7 @@ export function App({ preferences, initialHash, initialRole }: AppProps) {
             busy={monitor.busy}
             onSubmit={submitPairing}
             onClose={closePairing}
+            onRestart={restartPairing}
           />
         </>
       ) : (

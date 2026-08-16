@@ -99,7 +99,7 @@ BrowseCAM はすべての接続を `iceServers: []`（STUN も TURN も無し）
 | 🕹 **カメラ操作** | 一時停止/再開、内外カメラ切替、ライト、解像度、フレームレート、画質 |
 | 🔭 **視聴側の操作** | デジタルズーム、左右反転、静止画保存、全画面、遠隔操作 |
 | 🧠 **動体検知** | ブラウザ内で完結。映像は外に出ません |
-| ✅ **テスト 1,472 件** | ファジング・敵対的入力・競合状態・全網羅マトリクスを含む（カバレッジ 95.7%） |
+| ✅ **テスト 1,496 件** | ファジング・敵対的入力・競合状態・全網羅マトリクスを含む（カバレッジ 95.7%） |
 
 ---
 
@@ -220,7 +220,7 @@ BrowseCAM/
 │   ├── components/        # UI
 │   ├── i18n/              # 日英辞書
 │   └── theme/             # テーマパレット
-├── tests/                 # Vitest（1,472 件）
+├── tests/                 # Vitest（1,496 件）
 │   ├── fuzz.test.ts       # 乱数入力に対するパーサーの不変条件
 │   ├── security.test.ts   # README の保証に対する敵対的検証
 │   ├── concurrency.test.ts# 多重タップ・途中キャンセルなどの競合
@@ -235,7 +235,7 @@ BrowseCAM/
 npm run coverage
 ```
 
-1,472 件・カバレッジ 95.7%。内訳:
+1,496 件・カバレッジ 95.7%。内訳:
 
 | 種別 | 内容 |
 |---|---|
@@ -264,7 +264,7 @@ npm run coverage
 | **「このネットワークで使える接続経路が見つかりませんでした」** | 2台が別のネットワークにいます。同じ Wi-Fi か確認し、スマホのモバイル通信を切ってお試しください。VPN が有効な場合も切ってください |
 | **接続が「接続中…」のまま** | 2台が別のネットワークにいます（ゲスト Wi-Fi の分離機能など）。同じ SSID・同じセグメントに揃えてください |
 | **PC のカメラで応答 QR を読めない** | 「カメラが使えない場合は貼り付け」でコードを直接渡してください |
-| **再読み込みしたら切れた** | 仕様です。P2P 接続はページを離れると切れるため、再ペアリングが必要です |
+| **画面を更新したら切れた** | WebRTC の仕様上避けられません（鍵と ICE 資格情報は接続ごとに再生成されるため復元不可）。接続中は離脱前に確認ダイアログが出ます。更新してしまった場合は、モニターに出る案内から「カメラを再接続」を押し、スマホ側の「新しいQRを読み取る」でかざすだけで復帰できます |
 
 ---
 
@@ -272,7 +272,7 @@ npm run coverage
 
 - **音声には対応していません。** 映像のみです。
 - **録画機能はありません。** 静止画のダウンロードのみ可能です。
-- **ページを再読み込みすると再ペアリングが必要です。** シグナリングサーバーが無い以上、接続情報を毎回作り直す必要があるためです。
+- **ページを再読み込みすると再ペアリングが必要です。** シグナリングサーバーが無い以上、接続情報を毎回作り直す必要があるためです。接続中はブラウザの離脱確認が出るようにし、更新してしまった場合もスマホ側が自動で読み取り待ちに戻るので、かざし直すだけで復帰します。
 - **モニター1台につきカメラ8台まで。** ブラウザが同時に維持できる接続数の現実的な上限です。
 - **同じカメラを2台のモニターで見るには、それぞれとペアリングが必要です。**
 
@@ -316,7 +316,7 @@ Codes also expire after ten minutes, decompression is capped at 128 KB so a comp
 
 ### Features
 
-Auto-join by scanning · tabbed camera switching · five themes with light/dark · responsive for phone and desktop · Japanese and English · pause/resume, front/back switching, torch, resolution, frame rate and quality · digital zoom, mirroring, stills, fullscreen and remote control · in-browser motion detection · 1,472 tests.
+Auto-join by scanning · tabbed camera switching · five themes with light/dark · responsive for phone and desktop · Japanese and English · pause/resume, front/back switching, torch, resolution, frame rate and quality · digital zoom, mirroring, stills, fullscreen and remote control · in-browser motion detection · 1,496 tests.
 
 ### Camera controls
 
@@ -336,11 +336,11 @@ Fork the repository, set Settings → Pages → Source to **GitHub Actions**, an
 npm ci && npm run dev
 ```
 
-`npm run coverage` runs the 1,472-test suite (95.7% coverage): seeded fuzzing of every parser, adversarial tests for each guarantee the README makes, concurrency tests for double-taps and mid-handshake cancellation, exhaustive matrices over translations/themes/presets, plus unit, component and end-to-end coverage.
+`npm run coverage` runs the 1,496-test suite (95.7% coverage): seeded fuzzing of every parser, adversarial tests for each guarantee the README makes, concurrency tests for double-taps and mid-handshake cancellation, exhaustive matrices over translations/themes/presets, plus unit, component and end-to-end coverage.
 
 ### Known limitations
 
-No audio. No recording (stills only). Reloading the page requires re-pairing, because without a signalling server the connection details must be rebuilt. Eight cameras per monitor. Watching one camera from two monitors requires pairing with each.
+No audio. No recording (stills only). Reloading the page requires re-pairing, because without a signalling server the connection details must be rebuilt — the DTLS key and ICE credentials are minted per connection and nothing can resume them. The app asks before you leave while cameras are connected, explains the loss on the next load, and the camera device returns to scanning by itself, so recovery is one scan rather than a fresh start. Eight cameras per monitor. Watching one camera from two monitors requires pairing with each.
 
 ---
 

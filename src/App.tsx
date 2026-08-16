@@ -21,6 +21,9 @@ import type { Role } from './lib/types';
 
 export const APP_VERSION = '2.0.0';
 
+/** Marks a tab that had live connections, so a reload can be explained. */
+const RELOAD_FLAG = 'browsecam.hadConnections';
+
 export interface AppProps {
   preferences: ReturnType<typeof usePreferences>;
   /** Injected in tests; defaults to the real `location.hash`. */
@@ -43,6 +46,7 @@ export function App({ preferences, initialHash, initialRole }: AppProps) {
   const [activeTab, setActiveTab] = useState<string>(ALL_TAB);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [pairingOpen, setPairingOpen] = useState(false);
+  const [lostOnReload, setLostOnReload] = useState(false);
 
   const supported = webrtcSupported();
 
@@ -73,8 +77,51 @@ export function App({ preferences, initialHash, initialRole }: AppProps) {
     [prefs.seenIntro, update],
   );
 
-  // Drop back to the overview when the open camera goes away.
   const cameras = monitor.cameras;
+  const liveCount = cameras.filter((camera) => camera.state === 'live').length;
+  const connected = role === 'monitor' ? liveCount : session.viewers.length;
+
+  // A reload tears every peer connection down -- the keys and ICE credentials
+  // are regenerated per connection, so nothing can be resumed. The least we
+  // can do is ask before it happens.
+  useEffect(() => {
+    if (connected === 0) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    // Remembered so the next load can explain what happened rather than
+    // silently showing an empty screen.
+    try {
+      window.sessionStorage?.setItem(RELOAD_FLAG, '1');
+    } catch {
+      // Private mode; the warning above is still in place.
+    }
+    return () => {
+      window.removeEventListener('beforeunload', warn);
+      try {
+        window.sessionStorage?.removeItem(RELOAD_FLAG);
+      } catch {
+        // Nothing to clean up.
+      }
+    };
+  }, [connected]);
+
+  // Read once on mount: if the flag survived, the page was reloaded while
+  // cameras were connected.
+  useEffect(() => {
+    try {
+      if (window.sessionStorage?.getItem(RELOAD_FLAG) === '1') {
+        setLostOnReload(true);
+        window.sessionStorage.removeItem(RELOAD_FLAG);
+      }
+    } catch {
+      // Storage unavailable; nothing to restore.
+    }
+  }, []);
+
+  // Drop back to the overview when the open camera goes away.
   useEffect(() => {
     if (activeTab !== ALL_TAB && !cameras.some((camera) => camera.id === activeTab)) {
       setActiveTab(ALL_TAB);
@@ -82,6 +129,7 @@ export function App({ preferences, initialHash, initialRole }: AppProps) {
   }, [activeTab, cameras]);
 
   const openPairing = useCallback(() => {
+    setLostOnReload(false);
     setPairingOpen(true);
     void monitor.beginPairing();
   }, [monitor]);
@@ -134,6 +182,15 @@ export function App({ preferences, initialHash, initialRole }: AppProps) {
         <p className="alert alert--error app__alert" role="alert">
           {t('error.insecure')}
         </p>
+      )}
+
+      {lostOnReload && role === 'monitor' && cameras.length === 0 && (
+        <div className="alert app__alert" role="status" data-testid="reload-notice">
+          <span>{t('cameras.lostOnReload')}</span>
+          <button type="button" className="button button--primary" onClick={openPairing}>
+            {t('cameras.reconnect')}
+          </button>
+        </div>
       )}
 
       {role === 'monitor' ? (

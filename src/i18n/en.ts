@@ -15,6 +15,7 @@ export const en: Record<TranslationKey, string> = {
   'nav.mode.system': 'Match device',
   'nav.back': 'Back',
   'nav.close': 'Close',
+  'nav.leaveWarning': 'Cameras are connected. Leaving this page will end those connections.',
 
   // -- role picker --
   'role.title': 'What should this device do?',
@@ -79,6 +80,8 @@ export const en: Record<TranslationKey, string> = {
   'tabs.label': 'Switch camera',
   'cameras.empty': 'No cameras yet',
   'cameras.emptyHint': 'Press “Add a camera” and scan the code with a phone.',
+  'cameras.lostOnReload': 'Reloading the page ended the camera connections. Pair them again.',
+  'cameras.reconnect': 'Reconnect a camera',
   'cameras.remove': 'Remove this camera',
   'cameras.unnamed': 'Camera',
   'cameras.count': '{count} cameras',
@@ -113,6 +116,8 @@ export const en: Record<TranslationKey, string> = {
   'camera.deviceAuto': 'Automatic',
   'camera.viewers': 'Streaming to {count} monitor(s)',
   'camera.noViewers': 'Not connected yet',
+  'camera.lost': 'The monitor disconnected. Scan the new code on the monitor to resume.',
+  'camera.rescan': 'Scan the new code',
   'camera.waitingInvite': 'Scan the monitor’s code to begin',
   'camera.scanInvite': 'Scan the monitor’s code',
   'camera.autoStarted': 'Opened from a code. Starting the camera…',

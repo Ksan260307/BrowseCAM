@@ -15,61 +15,9 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  PYTHON_DEFAULT: '3.12'
-  NODE_DEFAULT: '20'
-
 jobs:
-  backend:
-    name: Backend (py${{ matrix.python }} / ${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest]
-        python: ['3.11', '3.12']
-        include:
-          - os: windows-latest
-            python: '3.12'
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python }}
-          cache: pip
-          cache-dependency-path: backend/pyproject.toml
-
-      - name: Install
-        working-directory: backend
-        run: |
-          python -m pip install --upgrade pip
-          pip install -e ".[dev,tls,analysis]"
-
-      - name: Lint
-        working-directory: backend
-        run: |
-          ruff check .
-          ruff format --check .
-
-      - name: Type check
-        working-directory: backend
-        run: mypy browsecam
-
-      - name: Test
-        working-directory: backend
-        run: pytest --cov=browsecam --cov-report=xml --cov-report=term-missing
-
-      - name: Upload coverage
-        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
-        uses: actions/upload-artifact@v4
-        with:
-          name: backend-coverage
-          path: backend/coverage.xml
-          if-no-files-found: warn
-
-  frontend:
-    name: Frontend (node${{ matrix.node }})
+  check:
+    name: Test (node ${{ matrix.node }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -82,128 +30,89 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
 
       - name: Install
-        working-directory: frontend
         run: npm ci
 
       - name: Type check
-        working-directory: frontend
         run: npm run typecheck
 
       - name: Test
-        working-directory: frontend
         run: npm run coverage
 
       - name: Build
-        working-directory: frontend
         run: npx vite build
 
-      - name: Upload bundle
+      - name: Upload coverage
         if: matrix.node == '20'
         uses: actions/upload-artifact@v4
         with:
-          name: web-ui
-          path: backend/browsecam/static
+          name: coverage
+          path: coverage
+          if-no-files-found: warn
+
+      - name: Upload site
+        if: matrix.node == '20'
+        uses: actions/upload-artifact@v4
+        with:
+          name: site
+          path: dist
           if-no-files-found: error
 
-  integration:
-    name: End-to-end smoke test
-    runs-on: ubuntu-latest
-    needs: [backend, frontend]
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ env.PYTHON_DEFAULT }}
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: web-ui
-          path: backend/browsecam/static
-
-      - name: Install
-        working-directory: backend
-        run: pip install -e ".[tls,analysis]"
-
-      - name: Boot the hub and exercise it
-        working-directory: backend
-        run: python ../scripts/smoke_test.py
-
-  security:
+  audit:
     name: Dependency audit
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
     steps:
       - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-node@v4
         with:
-          python-version: ${{ env.PYTHON_DEFAULT }}
+          node-version: '20'
+          cache: npm
+      - run: npm ci
+      - name: Audit
+        run: npm audit --audit-level=high || echo "::warning::npm audit reported findings"
 
-      - name: Audit Python dependencies
-        working-directory: backend
-        run: |
-          pip install pip-audit
-          pip install -e .
-          pip-audit --strict || echo "::warning::pip-audit reported findings"
+  deploy:
+    name: Deploy to GitHub Pages
+    runs-on: ubuntu-latest
+    needs: [check]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
         with:
-          node-version: ${{ env.NODE_DEFAULT }}
+          node-version: '20'
+          cache: npm
 
-      - name: Audit npm dependencies
-        working-directory: frontend
-        run: npm audit --audit-level=high || echo "::warning::npm audit reported findings"
+      - name: Install
+        run: npm ci
 
-  package:
-    name: Build and publish the container
-    runs-on: ubuntu-latest
-    needs: [integration]
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/checkout@v4
+      - name: Build
+        run: npx vite build
 
-      - uses: docker/setup-buildx-action@v3
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
 
-      - name: Log in to GHCR
-        uses: docker/login-action@v3
+      - name: Upload the site
+        uses: actions/upload-pages-artifact@v3
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          path: dist
 
-      - name: Derive image tags
-        id: meta
-        uses: docker/metadata-action@v5
-        with:
-          images: ghcr.io/${{ github.repository }}
-          tags: |
-            type=ref,event=branch
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=sha,format=short
-
-      - name: Build and push
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v4
 
   release:
-    name: Publish the release archive
+    name: Attach the site to the release
     runs-on: ubuntu-latest
-    needs: [integration]
+    needs: [check]
     if: startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: write
@@ -212,21 +121,14 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: web-ui
-          path: backend/browsecam/static
+          name: site
+          path: dist
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ env.PYTHON_DEFAULT }}
+      - name: Archive the site
+        run: zip -r browsecam-site.zip dist
 
-      - name: Build the wheel (web UI included)
-        working-directory: backend
-        run: |
-          pip install build
-          python -m build
-
-      - name: Attach artifacts to the release
+      - name: Publish the release
         uses: softprops/action-gh-release@v2
         with:
-          files: backend/dist/*
+          files: browsecam-site.zip
           generate_release_notes: true

@@ -1120,3 +1120,8 @@ h3 {
     width: 100%;
   }
 }
+
+.pairing__progress {
+  color: var(--bc-accent);
+  font-weight: 600;
+}

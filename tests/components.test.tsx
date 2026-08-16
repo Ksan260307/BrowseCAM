@@ -536,7 +536,10 @@ describe('AddCameraDialog', () => {
 
   it('surfaces a pairing error', () => {
     renderDialog({ error: 'pairing.error.notLocal' });
-    expect(screen.getByRole('alert')).toHaveTextContent(ja['pairing.error.notLocal']);
+    // The scanner starts itself and may report its own problem too, so the
+    // assertion looks for this message rather than assuming a single alert.
+    const alerts = screen.getAllByRole('alert').map((node) => node.textContent ?? '');
+    expect(alerts.some((text) => text.includes(ja['pairing.error.notLocal']))).toBe(true);
   });
 
   it('warns when the code is dense', () => {

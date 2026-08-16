@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { useI18n } from '../i18n/I18nProvider';
 import { useQrScanner } from '../hooks/useQrScanner';
 import { deviceLabel } from '../lib/capture';
-import { payloadWeight } from '../lib/codec';
+import { splitChunks } from '../lib/chunk';
 import type { CameraSessionApi } from '../hooks/useCameraSession';
 import type { TranslationKey } from '../i18n/dictionaries';
 import { CameraIcon, PauseIcon, PlayIcon, StopIcon, SwitchIcon, TorchIcon } from './Icons';
@@ -25,7 +25,23 @@ export function CameraPanel({ session, deviceName, onNameChange, autoInvite }: P
   const { state, camera } = session;
   const previewRef = useRef<HTMLVideoElement>(null);
   const [copied, setCopied] = useState(false);
+  const [frame, setFrame] = useState(0);
   const consumedRef = useRef(false);
+
+  // The reply is shown as a short cycle of coarse codes rather than one dense
+  // one: a laptop webcam reads each of these easily, and only needs to catch
+  // each frame once.
+  const frames = useMemo(
+    () => (session.reply ? splitChunks(session.reply, session.replyId) : []),
+    [session.reply, session.replyId],
+  );
+
+  useEffect(() => {
+    setFrame(0);
+    if (frames.length < 2) return;
+    const timer = window.setInterval(() => setFrame((current) => (current + 1) % frames.length), 700);
+    return () => window.clearInterval(timer);
+  }, [frames]);
 
   const scanner = useQrScanner({
     onResult: (text) => {
@@ -166,9 +182,11 @@ export function CameraPanel({ session, deviceName, onNameChange, autoInvite }: P
           </header>
           <p className="pairing__hint">{t('pairing.reply.hint')}</p>
           <div className="pairing__qr">
-            <QrCode value={session.reply} label={t('pairing.reply.title')} />
-            {payloadWeight(session.reply) === 'heavy' && (
-              <p className="pairing__hint pairing__hint--warn">{t('pairing.heavy')}</p>
+            <QrCode value={frames[frame] ?? session.reply} label={t('pairing.reply.title')} size={420} />
+            {frames.length > 1 && (
+              <p className="pairing__hint" data-testid="reply-progress">
+                {t('pairing.reply.cycling', { index: frame + 1, total: frames.length })}
+              </p>
             )}
           </div>
           <div className="local__actions">

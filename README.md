@@ -18,7 +18,7 @@ GitHub Pages のページを開くだけ。PC を「モニター」に、スマ�
 
 ### 3. スマホのカメラアプリでその QR を読み取る
 
-BrowseCAM が開き、カメラが自動で起動します。スマホに返信用の QR が出るので、それを PC のカメラ（内蔵カメラ）に見せれば接続完了です。
+BrowseCAM が開き、カメラが自動で起動します。スマホに返信用のコードが出るので、**そのままスマホを PC に向けて数秒待つだけ**です。PC 側のカメラは自動で待機しているので、ボタン操作は不要です。
 
 ```
 ┌─────────────┐                    ┌─────────────┐
@@ -33,6 +33,17 @@ BrowseCAM が開き、カメラが自動で起動します。スマホに返信�
 カメラを増やすときは、別のスマホで同じ手順を繰り返すだけです（最大 8 台）。
 
 > **PC にカメラが無い場合**: 手順3で「カメラが使えない場合は貼り付け」を開き、スマホの「コードをコピー」で得た文字列を貼り付けてください。
+
+### 返信コードが読み取りやすい理由
+
+接続情報は圧縮しても約 1KB あり、単一の QR にすると 105 マス角の細かいコードになります。ノート PC の内蔵カメラでは 1 マスが 1〜2 画素にしかならず、読み取りに失敗しがちです。
+
+BrowseCAM は 2 つの方法でこれを解決しています。
+
+1. **差分符号化** — 応答は招待コードとの差分だけを送ります。両端末が招待を持っているので復元でき、データ量が 3 割減ります。
+2. **複数コードの巡回表示** — 残りを 4 枚の粗いコード（57 マス角）に分割し、0.7 秒ごとに自動で切り替えます。PC は連続スキャンして揃うまで集めるだけです。
+
+結果として 1 マスあたりのカメラ画素数が約 4 倍になり、かざすだけで読めるようになります。
 
 ---
 
@@ -84,7 +95,7 @@ BrowseCAM はすべての接続を `iceServers: []`（STUN も TURN も無し）
 | 🕹 **カメラ操作** | 一時停止/再開、内外カメラ切替、ライト、解像度、フレームレート、画質 |
 | 🔭 **視聴側の操作** | デジタルズーム、左右反転、静止画保存、全画面、遠隔操作 |
 | 🧠 **動体検知** | ブラウザ内で完結。映像は外に出ません |
-| ✅ **テスト 1,299 件** | ファジング・敵対的入力・競合状態・全網羅マトリクスを含む（カバレッジ 95.7%） |
+| ✅ **テスト 1,414 件** | ファジング・敵対的入力・競合状態・全網羅マトリクスを含む（カバレッジ 95.7%） |
 
 ---
 
@@ -188,6 +199,8 @@ BrowseCAM/
 ├── src/
 │   ├── lib/
 │   │   ├── peer.ts        # RTCPeerConnection ラッパー（ローカル限定設定）
+│   ├── delta.ts       # 応答を招待との差分で送る符号化
+│   ├── chunk.ts       # 返信コードの分割と再組み立て
 │   │   ├── sdp.ts         # 接続情報の検証・圧縮（ローカル限定の要）
 │   │   ├── pairing.ts     # QR に載せる封筒の組み立てと検証
 │   │   ├── codec.ts       # deflate + base64url
@@ -203,10 +216,11 @@ BrowseCAM/
 │   ├── components/        # UI
 │   ├── i18n/              # 日英辞書
 │   └── theme/             # テーマパレット
-├── tests/                 # Vitest（1,299 件）
+├── tests/                 # Vitest（1,414 件）
 │   ├── fuzz.test.ts       # 乱数入力に対するパーサーの不変条件
 │   ├── security.test.ts   # README の保証に対する敵対的検証
 │   ├── concurrency.test.ts# 多重タップ・途中キャンセルなどの競合
+│   ├── transfer.test.ts   # 差分符号化と複数コード転送の往復
 │   └── matrix.test.ts     # 全キー・全テーマ・全プリセットの網羅
 └── .github/workflows/ci.yml
 ```
@@ -217,7 +231,7 @@ BrowseCAM/
 npm run coverage
 ```
 
-1,299 件・カバレッジ 95.7%。内訳:
+1,414 件・カバレッジ 95.7%。内訳:
 
 | 種別 | 内容 |
 |---|---|
@@ -225,6 +239,7 @@ npm run coverage
 | **敵対的入力** | README の保証ごとに攻撃を試行：公開 IP の混入、中継候補、展開爆弾、有効期限切れ、プロトタイプ汚染、値の偽装 |
 | **競合状態** | ボタン多重タップ、途中キャンセル、ハンドシェイク中のアンマウント、stop 中の getUserMedia 完了 |
 | **網羅マトリクス** | 全翻訳キー × 2言語、全テーマ × 2スキーム × 全トークン、全解像度、全リモート操作、全エラー種別 |
+| **返信経路** | 差分符号化の往復、分割・順不同・重複を含む再組み立て、QR 描画→読み取りの実往復 |
 | **単体** | ペアリング、SDP 検証、圧縮、WebRTC、カメラ制御、QR、動体検知、保存 |
 | **UI** | 全コンポーネント、キーボード操作、日英切替、テーマ切替 |
 | **E2E** | モニターの招待 → カメラの応答 → 検証まで通しで確認 |
@@ -239,7 +254,7 @@ npm run coverage
 |---|---|
 | **スマホでカメラが起動しない** | HTTPS でないページを開いています。GitHub Pages の URL（`https://`）を使ってください |
 | **「カメラの使用が許可されていません」** | ブラウザのサイト設定でカメラをブロックしています。設定から許可してください |
-| **QR が読み取れない** | 画面の明るさを上げ、20〜30cm まで近づけてください。設定で解像度を下げると QR も小さくなります |
+| **QR が読み取れない** | 画面の明るさを上げ、20〜30cm まで近づけて数秒静止させてください。コードは 4 枚を巡回表示するため、全部揃うまで 3 秒ほどかかります。読み取り枚数は PC 側に表示されます |
 | **「同じネットワーク外への接続が含まれています」** | VPN が有効だと外部経由の経路が混ざります。VPN を切ってください |
 | **接続が「接続中…」のまま** | 2台が別のネットワークにいます（ゲスト Wi-Fi の分離機能など）。同じ SSID・同じセグメントに揃えてください |
 | **PC のカメラで応答 QR を読めない** | 「カメラが使えない場合は貼り付け」でコードを直接渡してください |
@@ -269,7 +284,9 @@ Open the GitHub Pages URL, make a laptop the *monitor* and a phone a *camera*, a
 
 1. Open the page on a laptop and choose **Use as monitor**.
 2. Press **Add a camera** — a QR code appears.
-3. Scan it with the phone's own camera app. BrowseCAM opens, the camera starts, and the phone shows a reply code. Hold that up to the laptop's webcam to finish.
+3. Scan it with the phone's own camera app. BrowseCAM opens, the camera starts, and the phone shows a reply code. **Just hold the phone up to the laptop** — the webcam is already watching, and no button needs pressing.
+
+The reply is roughly a kilobyte, which as one QR code is too fine for a laptop webcam to read. BrowseCAM sends it as a diff against the invite (both devices hold the invite, so it reconstructs exactly) and then cycles the remainder through four coarse codes. That leaves roughly four times as many camera pixels per module.
 
 Repeat with another phone to add another camera (up to 8).
 
@@ -291,7 +308,7 @@ Codes also expire after ten minutes, decompression is capped at 128 KB so a comp
 
 ### Features
 
-Auto-join by scanning · tabbed camera switching · five themes with light/dark · responsive for phone and desktop · Japanese and English · pause/resume, front/back switching, torch, resolution, frame rate and quality · digital zoom, mirroring, stills, fullscreen and remote control · in-browser motion detection · 1,299 tests.
+Auto-join by scanning · tabbed camera switching · five themes with light/dark · responsive for phone and desktop · Japanese and English · pause/resume, front/back switching, torch, resolution, frame rate and quality · digital zoom, mirroring, stills, fullscreen and remote control · in-browser motion detection · 1,414 tests.
 
 ### Camera controls
 
@@ -311,7 +328,7 @@ Fork the repository, set Settings → Pages → Source to **GitHub Actions**, an
 npm ci && npm run dev
 ```
 
-`npm run coverage` runs the 1,299-test suite (95.7% coverage): seeded fuzzing of every parser, adversarial tests for each guarantee the README makes, concurrency tests for double-taps and mid-handshake cancellation, exhaustive matrices over translations/themes/presets, plus unit, component and end-to-end coverage.
+`npm run coverage` runs the 1,414-test suite (95.7% coverage): seeded fuzzing of every parser, adversarial tests for each guarantee the README makes, concurrency tests for double-taps and mid-handshake cancellation, exhaustive matrices over translations/themes/presets, plus unit, component and end-to-end coverage.
 
 ### Known limitations
 

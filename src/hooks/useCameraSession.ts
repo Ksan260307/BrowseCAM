@@ -9,7 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { LocalCamera, type CameraDeps, type CameraState } from '../lib/camera';
 import { qualityToBitrate } from '../lib/capture';
-import { PairingError, decodePairing, encodePairing } from '../lib/pairing';
+import { PairingError, decodePairing, encodePairing, newSessionId } from '../lib/pairing';
 import { PeerLink, type PeerLinkOptions } from '../lib/peer';
 import { pairingErrorKey } from './useMonitor';
 import type { ControlMessage } from '../lib/control';
@@ -21,6 +21,8 @@ export interface CameraSessionApi {
   devices: MediaDeviceInfo[];
   viewers: ViewerEntry[];
   reply: string | null;
+  /** Identifies this reply so a scanner can tell its pieces apart. */
+  replyId: string;
   pairingError: string | null;
   busy: boolean;
   /** Turn a scanned invite into a reply blob for the monitor to read back. */
@@ -62,6 +64,7 @@ export function useCameraSession(options: UseCameraSessionOptions): CameraSessio
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [viewers, setViewers] = useState<ViewerEntry[]>([]);
   const [reply, setReply] = useState<string | null>(null);
+  const [replyId, setReplyId] = useState('');
   const [pairingError, setPairingError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -196,7 +199,8 @@ export function useCameraSession(options: UseCameraSessionOptions): CameraSessio
           );
         });
 
-        const sdp = await link.createReply(envelope.d);
+        const offer = envelope.d ?? '';
+        const sdp = await link.createReply(offer);
         await link.setMaxBitrate(qualityToBitrate(camera.state.quality, camera.state.resolution));
 
         links.current.set(link.id, link);
@@ -205,8 +209,15 @@ export function useCameraSession(options: UseCameraSessionOptions): CameraSessio
           { id: link.id, state: link.state, pairedAt: Date.now() },
         ]);
 
-        const blob = await encodePairing({ v: 1, k: 'reply', s: envelope.s, n: nameRef.current, d: sdp });
+        // Diffed against the offer: the monitor holds the same offer, so the
+        // reply code shrinks to a fraction of its size and its QR becomes
+        // coarse enough for a laptop webcam to read at arm's length.
+        const blob = await encodePairing(
+          { v: 1, k: 'reply', s: envelope.s, n: nameRef.current, d: sdp },
+          { base: offer },
+        );
         setReply(blob);
+        setReplyId(newSessionId());
         // Announce the current settings as soon as the channel opens.
         window.setTimeout(broadcastState, 500);
         return blob;
@@ -220,7 +231,10 @@ export function useCameraSession(options: UseCameraSessionOptions): CameraSessio
     [broadcastState, camera, createLink, handleCommand],
   );
 
-  const dismissReply = useCallback(() => setReply(null), []);
+  const dismissReply = useCallback(() => {
+    setReply(null);
+    setReplyId('');
+  }, []);
 
   useEffect(() => {
     const open = links.current;
@@ -238,6 +252,7 @@ export function useCameraSession(options: UseCameraSessionOptions): CameraSessio
       devices,
       viewers,
       reply,
+      replyId,
       pairingError,
       busy,
       acceptInvite,
@@ -246,6 +261,20 @@ export function useCameraSession(options: UseCameraSessionOptions): CameraSessio
       stop,
       refreshDevices,
     }),
-    [camera, state, devices, viewers, reply, pairingError, busy, acceptInvite, dismissReply, start, stop, refreshDevices],
+    [
+      camera,
+      state,
+      devices,
+      viewers,
+      reply,
+      replyId,
+      pairingError,
+      busy,
+      acceptInvite,
+      dismissReply,
+      start,
+      stop,
+      refreshDevices,
+    ],
   );
 }

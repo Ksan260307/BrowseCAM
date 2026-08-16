@@ -135,7 +135,10 @@ export function useMonitor(options: UseMonitorOptions): MonitorApi {
       busyRef.current = true;
       setBusy(true);
       try {
-        const envelope = await decodePairing(scanned, 'reply', { base: pendingOffer.current });
+        const envelope = await decodePairing(scanned, 'reply', {
+          base: pendingOffer.current,
+          ours: pendingOffer.current,
+        });
         if (envelope.s && envelope.s !== link.id) {
           setPairingError('pairing.error.mismatch');
           return false;

@@ -61,12 +61,16 @@ GitHub Pages が配るのは HTML/CSS/JS だけです。ページを開いたあ
 
 BrowseCAM はすべての接続を `iceServers: []`（STUN も TURN も無し）で作ります。外部サーバーの助けが無いと、ブラウザは自分の**プライベート IP** か **mDNS 名（`xxxx.local`）**しか相手に伝えられません。どちらもルーターを越えられないため、**インターネット経由の接続は成立しようがありません**。
 
-さらに、受け取った接続情報は使う前に検証します。プライベート IP 以外の候補や、中継（relay / srflx）を含むコードは**その場で拒否**します。細工した QR を読まされても、外部に接続が張られることはありません。
+さらに、受け取った接続情報は使う前に**選別**します。中継（relay / srflx）や、こちらの LAN から届かないアドレスは**その場で取り除かれます**。細工した QR を読まされても、外部への経路は残りません。
+
+拒否ではなく除去なのには理由があります。カメラ権限が付与されると、ブラウザは mDNS 名の隠蔽をやめて実際のアドレスを公開します。IPv6 ネイティブの回線（IPoE/v6プラス等）では、同じ Wi-Fi の端末でも**グローバル IPv6 アドレス**を提示しますし、モバイル通信が有効なスマホはセルラー側のアドレスも一緒に出してきます。これらを理由に全体を拒否すると、正常なペアリングまで失敗してしまいます。
+
+そこで BrowseCAM は、届かない経路だけを取り除き、残った経路で接続します。グローバル IPv6 でも**こちらと同じ /64 に属していれば同一リンク上**と判断して保持します（IPv6 のアドレス設計上、/64 の一致は同一リンクを意味します）。
 
 | 対策 | 内容 |
 |---|---|
 | **STUN/TURN 不使用** | 外に出る経路そのものが作られない |
-| **接続情報の検証** | 公開 IP・中継候補を含むコードは拒否（[`src/lib/sdp.ts`](src/lib/sdp.ts)） |
+| **接続経路の選別** | 中継候補と、こちらから届かないアドレスを除去。残る経路は同一リンクのみ（[`src/lib/sdp.ts`](src/lib/sdp.ts)） |
 | **セッション ID 照合** | 別のペアリングの古いコードを流用できない |
 | **入力の厳格な検証** | 制御メッセージは既知の型・範囲のみ受理（[`src/lib/control.ts`](src/lib/control.ts)） |
 | **フラグメント経由** | 接続情報は URL の `#` 以降に載るため、サーバーには送信されない |
@@ -95,7 +99,7 @@ BrowseCAM はすべての接続を `iceServers: []`（STUN も TURN も無し）
 | 🕹 **カメラ操作** | 一時停止/再開、内外カメラ切替、ライト、解像度、フレームレート、画質 |
 | 🔭 **視聴側の操作** | デジタルズーム、左右反転、静止画保存、全画面、遠隔操作 |
 | 🧠 **動体検知** | ブラウザ内で完結。映像は外に出ません |
-| ✅ **テスト 1,414 件** | ファジング・敵対的入力・競合状態・全網羅マトリクスを含む（カバレッジ 95.7%） |
+| ✅ **テスト 1,461 件** | ファジング・敵対的入力・競合状態・全網羅マトリクスを含む（カバレッジ 95.7%） |
 
 ---
 
@@ -216,7 +220,7 @@ BrowseCAM/
 │   ├── components/        # UI
 │   ├── i18n/              # 日英辞書
 │   └── theme/             # テーマパレット
-├── tests/                 # Vitest（1,414 件）
+├── tests/                 # Vitest（1,461 件）
 │   ├── fuzz.test.ts       # 乱数入力に対するパーサーの不変条件
 │   ├── security.test.ts   # README の保証に対する敵対的検証
 │   ├── concurrency.test.ts# 多重タップ・途中キャンセルなどの競合
@@ -231,7 +235,7 @@ BrowseCAM/
 npm run coverage
 ```
 
-1,414 件・カバレッジ 95.7%。内訳:
+1,461 件・カバレッジ 95.7%。内訳:
 
 | 種別 | 内容 |
 |---|---|
@@ -255,7 +259,7 @@ npm run coverage
 | **スマホでカメラが起動しない** | HTTPS でないページを開いています。GitHub Pages の URL（`https://`）を使ってください |
 | **「カメラの使用が許可されていません」** | ブラウザのサイト設定でカメラをブロックしています。設定から許可してください |
 | **QR が読み取れない** | 画面の明るさを上げ、20〜30cm まで近づけて数秒静止させてください。コードは 4 枚を巡回表示するため、全部揃うまで 3 秒ほどかかります。読み取り枚数は PC 側に表示されます |
-| **「同じネットワーク外への接続が含まれています」** | VPN が有効だと外部経由の経路が混ざります。VPN を切ってください |
+| **「このネットワークで使える接続経路が見つかりませんでした」** | 2台が別のネットワークにいます。同じ Wi-Fi か確認し、スマホのモバイル通信を切ってお試しください。VPN が有効な場合も切ってください |
 | **接続が「接続中…」のまま** | 2台が別のネットワークにいます（ゲスト Wi-Fi の分離機能など）。同じ SSID・同じセグメントに揃えてください |
 | **PC のカメラで応答 QR を読めない** | 「カメラが使えない場合は貼り付け」でコードを直接渡してください |
 | **再読み込みしたら切れた** | 仕様です。P2P 接続はページを離れると切れるため、再ペアリングが必要です |
@@ -300,7 +304,9 @@ Video travels peer-to-peer over WebRTC. The hard part is *introducing* the peers
 
 Every connection is created with `iceServers: []` — no STUN, no TURN. Without an external helper, the browser can only offer its **private address** or an **mDNS `.local` name**, neither of which survives a router. A connection across the internet cannot form.
 
-Incoming pairing codes are verified before use: anything containing a public address or a relay/reflexive candidate is **rejected outright**, so a doctored QR cannot open a path off the LAN. See [`src/lib/sdp.ts`](src/lib/sdp.ts).
+Incoming pairing codes are *filtered* before use: relay and reflexive candidates, and any address this device cannot reach on its own link, are **removed**. See [`src/lib/sdp.ts`](src/lib/sdp.ts).
+
+Filtering rather than rejecting matters. Once camera permission is granted the browser stops hiding host candidates behind mDNS names, so a phone on an IPv6-native connection legitimately advertises a globally routable address, and a phone with mobile data on adds a cellular one. Refusing the whole description would fail a perfectly good pairing. A global address is kept when it shares our IPv6 /64 — which is the definition of "same link" — and dropped otherwise.
 
 Codes also expire after ten minutes, decompression is capped at 128 KB so a compression bomb cannot exhaust memory, every length is bounded, and stored preferences are validated by value rather than by type.
 
@@ -308,7 +314,7 @@ Codes also expire after ten minutes, decompression is capped at 128 KB so a comp
 
 ### Features
 
-Auto-join by scanning · tabbed camera switching · five themes with light/dark · responsive for phone and desktop · Japanese and English · pause/resume, front/back switching, torch, resolution, frame rate and quality · digital zoom, mirroring, stills, fullscreen and remote control · in-browser motion detection · 1,414 tests.
+Auto-join by scanning · tabbed camera switching · five themes with light/dark · responsive for phone and desktop · Japanese and English · pause/resume, front/back switching, torch, resolution, frame rate and quality · digital zoom, mirroring, stills, fullscreen and remote control · in-browser motion detection · 1,461 tests.
 
 ### Camera controls
 
@@ -328,7 +334,7 @@ Fork the repository, set Settings → Pages → Source to **GitHub Actions**, an
 npm ci && npm run dev
 ```
 
-`npm run coverage` runs the 1,414-test suite (95.7% coverage): seeded fuzzing of every parser, adversarial tests for each guarantee the README makes, concurrency tests for double-taps and mid-handshake cancellation, exhaustive matrices over translations/themes/presets, plus unit, component and end-to-end coverage.
+`npm run coverage` runs the 1,461-test suite (95.7% coverage): seeded fuzzing of every parser, adversarial tests for each guarantee the README makes, concurrency tests for double-taps and mid-handshake cancellation, exhaustive matrices over translations/themes/presets, plus unit, component and end-to-end coverage.
 
 ### Known limitations
 

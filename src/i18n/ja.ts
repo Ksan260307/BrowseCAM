@@ -64,7 +64,7 @@ export const ja = {
   'pairing.error.expired': 'ペアリングの有効期限が切れました。もう一度やり直してください。',
   'pairing.error.mismatch': '別のペアリングのコードです。もう一度やり直してください。',
   'pairing.error.malformed': 'コードを読み取れませんでした。',
-  'pairing.error.notLocal': '同じネットワーク外への接続が含まれています。接続を中止しました。',
+  'pairing.error.notLocal': 'このネットワークで使える接続経路が見つかりませんでした。両方の端末が同じWi-Fiに接続されているか確認してください（スマホのモバイル通信を切ると改善する場合があります）。',
   'pairing.error.version': 'コードのバージョンが違います。両方の端末でページを再読み込みしてください。',
   'pairing.error.kind': 'コードの種類が違います。手順を確認してください。',
   'pairing.error.full': 'カメラの上限に達しました。',

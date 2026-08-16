@@ -8,7 +8,7 @@
 
 import { CodecError, decodePayload, encodePayload } from './codec';
 import { DeltaError, applyDelta, encodeDelta } from './delta';
-import { minifySdp, verifyLocalOnly, type SdpVerdict } from './sdp';
+import { candidateAddresses, minifySdp, sanitiseLocalOnly, type SanitiseResult } from './sdp';
 
 /** Bumped when the envelope shape changes incompatibly. */
 export const PAIRING_VERSION = 1;
@@ -98,10 +98,23 @@ export async function encodePairing(
   return encodePayload(JSON.stringify(compact));
 }
 
+export interface DecodeOptions {
+  now?: number;
+  ttlMs?: number;
+  /** The offer both devices hold, needed to expand a diffed description. */
+  base?: string;
+  /**
+   * Our own description. Its candidate addresses tell us which of the remote
+   * addresses share our link -- the difference between a phone's Wi-Fi address
+   * and its cellular one.
+   */
+  ours?: string;
+}
+
 export async function decodePairing(
   blob: string,
   expected?: PairingKind,
-  options: { now?: number; ttlMs?: number; base?: string } = {},
+  options: DecodeOptions = {},
 ): Promise<PairingEnvelope> {
   if (typeof blob !== 'string' || blob.length === 0) {
     throw new PairingError('malformed', 'pairing code is empty');
@@ -161,10 +174,15 @@ export async function decodePairing(
     throw new PairingError('malformed', 'pairing code carries no session description');
   }
 
-  const verdict: SdpVerdict = verifyLocalOnly(description);
-  if (!verdict.ok) {
-    throw new PairingError('not-local', reasonMessage(verdict));
+  // Off-LAN routes are stripped rather than treated as fatal: a phone offers
+  // its Wi-Fi address, its global IPv6 and sometimes a cellular address all at
+  // once, and only the ones that cannot reach us need to go.
+  const ourAddresses = options.ours ? candidateAddresses(options.ours) : [];
+  const sanitised: SanitiseResult = sanitiseLocalOnly(description, { ourAddresses });
+  if (!sanitised.ok) {
+    throw new PairingError('not-local', reasonMessage(sanitised));
   }
+  description = sanitised.sdp;
 
   // A timestamp is optional so older codes stay readable, but a present and
   // stale one is refused: that is a photographed screen, not a live pairing.
@@ -188,18 +206,18 @@ export async function decodePairing(
   };
 }
 
-function reasonMessage(verdict: SdpVerdict): string {
-  switch (verdict.reason) {
+function reasonMessage(result: SanitiseResult): string {
+  switch (result.reason) {
     case 'not-sdp':
       return 'pairing code does not contain a session description';
     case 'no-candidates':
       return 'pairing code contains no network route';
-    case 'relay-candidate':
-      return 'pairing code asks to route through a relay outside the local network';
     case 'too-large':
       return 'session description is implausibly large';
-    default:
-      return `pairing code points outside the local network (${verdict.offending?.address ?? 'unknown'})`;
+    default: {
+      const addresses = result.removed.map((candidate) => candidate.address || candidate.type).slice(0, 3);
+      return `no route on this network (${addresses.join(', ') || 'no usable address'})`;
+    }
   }
 }
 

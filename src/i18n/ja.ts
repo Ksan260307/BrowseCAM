@@ -13,6 +13,7 @@ export const ja = {
   'nav.mode.system': '端末に合わせる',
   'nav.back': '戻る',
   'nav.close': '閉じる',
+  'nav.leaveWarning': '接続中のカメラがあります。ページを離れると接続が切れます。',
 
   // -- 役割選択 --
   'role.title': 'この端末をどう使いますか？',
@@ -77,6 +78,8 @@ export const ja = {
   'tabs.label': 'カメラの切り替え',
   'cameras.empty': 'まだカメラがありません',
   'cameras.emptyHint': '「カメラを追加」を押して、スマホでQRを読み取ってください。',
+  'cameras.lostOnReload': 'ページを更新したため、カメラとの接続が切れました。もう一度ペアリングしてください。',
+  'cameras.reconnect': 'カメラを再接続',
   'cameras.remove': 'このカメラを外す',
   'cameras.unnamed': 'カメラ',
   'cameras.count': 'カメラ {count}',
@@ -111,6 +114,8 @@ export const ja = {
   'camera.deviceAuto': '自動選択',
   'camera.viewers': 'モニター {count} 台に配信中',
   'camera.noViewers': 'まだ接続されていません',
+  'camera.lost': 'モニターとの接続が切れました。モニターに出ている新しいQRを読み取ると再開できます。',
+  'camera.rescan': '新しいQRを読み取る',
   'camera.waitingInvite': 'モニターのQRを読み取ってください',
   'camera.scanInvite': 'モニターのQRを読み取る',
   'camera.autoStarted': 'QRから開きました。カメラを起動しています…',

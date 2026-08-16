@@ -23,6 +23,8 @@ export interface CameraSessionApi {
   reply: string | null;
   /** Identifies this reply so a scanner can tell its pieces apart. */
   replyId: string;
+  /** True once every monitor has gone, so the UI can offer to re-pair. */
+  disconnected: boolean;
   pairingError: string | null;
   busy: boolean;
   /** Turn a scanned invite into a reply blob for the monitor to read back. */
@@ -65,6 +67,7 @@ export function useCameraSession(options: UseCameraSessionOptions): CameraSessio
   const [viewers, setViewers] = useState<ViewerEntry[]>([]);
   const [reply, setReply] = useState<string | null>(null);
   const [replyId, setReplyId] = useState('');
+  const [disconnected, setDisconnected] = useState(false);
   const [pairingError, setPairingError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -166,6 +169,7 @@ export function useCameraSession(options: UseCameraSessionOptions): CameraSessio
     for (const link of links.current.values()) link.close();
     links.current.clear();
     setViewers([]);
+    setDisconnected(false);
   }, [camera]);
 
   const acceptInvite = useCallback(
@@ -194,6 +198,23 @@ export function useCameraSession(options: UseCameraSessionOptions): CameraSessio
         link.addStream(stream);
         link.on('message', (message) => void handleCommand(message));
         link.on('state', (linkState) => {
+          // A monitor that reloads takes its link down with it. Drop the dead
+          // link and put this device back into a state where one scan of the
+          // monitor's new code resumes the session.
+          if (linkState === 'closed' || linkState === 'failed') {
+            links.current.delete(link.id);
+            link.close();
+            setViewers((current) => {
+              const remaining = current.filter((viewer) => viewer.id !== link.id);
+              if (remaining.length === 0) {
+                setReply(null);
+                setReplyId('');
+                setDisconnected(true);
+              }
+              return remaining;
+            });
+            return;
+          }
           setViewers((current) =>
             current.map((viewer) => (viewer.id === link.id ? { ...viewer, state: linkState } : viewer)),
           );
@@ -222,6 +243,7 @@ export function useCameraSession(options: UseCameraSessionOptions): CameraSessio
         );
         setReply(blob);
         setReplyId(newSessionId());
+        setDisconnected(false);
         // Announce the current settings as soon as the channel opens.
         window.setTimeout(broadcastState, 500);
         return blob;
@@ -257,6 +279,7 @@ export function useCameraSession(options: UseCameraSessionOptions): CameraSessio
       viewers,
       reply,
       replyId,
+      disconnected,
       pairingError,
       busy,
       acceptInvite,
@@ -272,6 +295,7 @@ export function useCameraSession(options: UseCameraSessionOptions): CameraSessio
       viewers,
       reply,
       replyId,
+      disconnected,
       pairingError,
       busy,
       acceptInvite,

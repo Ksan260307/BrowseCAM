@@ -201,7 +201,9 @@ export function CameraPanel({ session, deviceName, onNameChange, autoInvite }: P
       ) : (
         <section className="card" data-testid="scan-card">
           <header className="card__header">
-            <h2 className="card__title">{t('camera.waitingInvite')}</h2>
+            <h2 className="card__title">
+              {session.disconnected ? t('camera.lost') : t('camera.waitingInvite')}
+            </h2>
           </header>
           {session.pairingError && (
             <p className="alert alert--error" role="alert">
@@ -225,10 +227,23 @@ export function CameraPanel({ session, deviceName, onNameChange, autoInvite }: P
           <button
             type="button"
             className="button button--primary"
-            onClick={() => (scanner.active ? scanner.stop() : void scanner.start())}
+            onClick={() => {
+              if (scanner.active) {
+                scanner.stop();
+                return;
+              }
+              // Free the camera first: a phone cannot always hand the same
+              // sensor to a second getUserMedia while it is still publishing.
+              if (state.active) camera.stop();
+              void scanner.start();
+            }}
             disabled={session.busy}
           >
-            {scanner.active ? t('pairing.stopScan') : t('camera.scanInvite')}
+            {scanner.active
+              ? t('pairing.stopScan')
+              : session.disconnected
+                ? t('camera.rescan')
+                : t('camera.scanInvite')}
           </button>
         </section>
       )}

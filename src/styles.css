@@ -1133,3 +1133,14 @@ h3 {
 .drawer__footer .local__actions {
   justify-content: flex-end;
 }
+
+.app__alert {
+  background: var(--bc-accent-soft);
+  color: var(--bc-text);
+  border: 1px solid var(--bc-border);
+}
+
+.app__alert.alert--error {
+  background: color-mix(in srgb, var(--bc-danger) 12%, transparent);
+  color: var(--bc-danger);
+}

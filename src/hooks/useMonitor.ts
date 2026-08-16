@@ -56,6 +56,8 @@ export function useMonitor(options: UseMonitorOptions): MonitorApi {
 
   const links = useRef(new Map<string, PeerLink>());
   const pendingLink = useRef<PeerLink | null>(null);
+  /** The offer just handed out, used to expand the camera's diffed reply. */
+  const pendingOffer = useRef<string>('');
   const busyRef = useRef(false);
   const nameRef = useRef(deviceName);
   nameRef.current = deviceName;
@@ -109,6 +111,7 @@ export function useMonitor(options: UseMonitorOptions): MonitorApi {
       const sdp = await link.createInvite();
       const blob = await encodePairing({ v: 1, k: 'invite', s: id, n: nameRef.current, d: sdp });
       pendingLink.current = link;
+      pendingOffer.current = sdp;
       const next: PendingPairing = { id, blob, createdAt: Date.now() };
       setPending(next);
       return next;
@@ -132,12 +135,12 @@ export function useMonitor(options: UseMonitorOptions): MonitorApi {
       busyRef.current = true;
       setBusy(true);
       try {
-        const envelope = await decodePairing(scanned, 'reply');
+        const envelope = await decodePairing(scanned, 'reply', { base: pendingOffer.current });
         if (envelope.s && envelope.s !== link.id) {
           setPairingError('pairing.error.mismatch');
           return false;
         }
-        await link.acceptReply(envelope.d);
+        await link.acceptReply(envelope.d ?? '');
         link.name = envelope.n || link.name;
 
         links.current.set(link.id, link);
@@ -178,6 +181,7 @@ export function useMonitor(options: UseMonitorOptions): MonitorApi {
   const cancelPairing = useCallback(() => {
     pendingLink.current?.close();
     pendingLink.current = null;
+    pendingOffer.current = '';
     setPending(null);
     setPairingError(null);
   }, []);

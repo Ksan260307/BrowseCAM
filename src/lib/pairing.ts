@@ -7,6 +7,7 @@
  */
 
 import { CodecError, decodePayload, encodePayload } from './codec';
+import { DeltaError, applyDelta, encodeDelta } from './delta';
 import { minifySdp, verifyLocalOnly, type SdpVerdict } from './sdp';
 
 /** Bumped when the envelope shape changes incompatibly. */
@@ -35,8 +36,15 @@ export interface PairingEnvelope {
   s: string;
   /** Display name of the sender. */
   n: string;
-  /** The SDP itself. */
-  d: string;
+  /** The SDP itself. Absent when `x` carries a delta instead. */
+  d?: string;
+  /**
+   * The SDP as a diff against the offer, which both devices already hold.
+   *
+   * This is what keeps the reply QR small enough for a laptop webcam to read;
+   * `d` remains the fallback when no base is available.
+   */
+  x?: string;
   /** Milliseconds since the epoch when this code was minted. */
   t?: number;
 }
@@ -59,22 +67,41 @@ export function newSessionId(random: () => number = Math.random): string {
     .slice(0, 8);
 }
 
+export interface EncodeOptions {
+  now?: number;
+  /**
+   * The offer both devices already hold. When supplied, the description is
+   * sent as a diff against it, which is dramatically smaller.
+   */
+  base?: string;
+}
+
 export async function encodePairing(
   envelope: PairingEnvelope,
-  now: number = Date.now(),
+  options: EncodeOptions | number = {},
 ): Promise<string> {
-  const compact: PairingEnvelope = {
-    ...envelope,
-    d: minifySdp(envelope.d),
-    t: envelope.t ?? now,
-  };
+  const settings: EncodeOptions = typeof options === 'number' ? { now: options } : options;
+  const sdp = minifySdp(envelope.d ?? '');
+  const compact: PairingEnvelope = { ...envelope, t: envelope.t ?? settings.now ?? Date.now() };
+  delete compact.d;
+  delete compact.x;
+
+  if (settings.base) {
+    const delta = encodeDelta(minifySdp(settings.base), sdp);
+    // Only worth it if it actually wins; a pathological diff falls back.
+    if (delta.length < sdp.length) {
+      compact.x = delta;
+      return encodePayload(JSON.stringify(compact));
+    }
+  }
+  compact.d = sdp;
   return encodePayload(JSON.stringify(compact));
 }
 
 export async function decodePairing(
   blob: string,
   expected?: PairingKind,
-  options: { now?: number; ttlMs?: number } = {},
+  options: { now?: number; ttlMs?: number; base?: string } = {},
 ): Promise<PairingEnvelope> {
   if (typeof blob !== 'string' || blob.length === 0) {
     throw new PairingError('malformed', 'pairing code is empty');
@@ -112,11 +139,29 @@ export async function decodePairing(
   if (expected && envelope.k !== expected) {
     throw new PairingError('kind', `expected ${expected} but received ${envelope.k}`);
   }
-  if (typeof envelope.d !== 'string' || !envelope.d) {
+  // A delta is expanded against the offer before anything else looks at it,
+  // so every later check -- including the local-only verdict -- runs on the
+  // reconstructed description rather than on the instructions that built it.
+  let description: string;
+  if (typeof envelope.x === 'string' && envelope.x) {
+    if (!options.base) {
+      throw new PairingError('malformed', 'pairing code needs the original offer to be read');
+    }
+    try {
+      description = applyDelta(minifySdp(options.base), envelope.x);
+    } catch (error) {
+      throw new PairingError(
+        'malformed',
+        error instanceof DeltaError ? error.message : 'pairing code could not be reconstructed',
+      );
+    }
+  } else if (typeof envelope.d === 'string' && envelope.d) {
+    description = envelope.d;
+  } else {
     throw new PairingError('malformed', 'pairing code carries no session description');
   }
 
-  const verdict: SdpVerdict = verifyLocalOnly(envelope.d);
+  const verdict: SdpVerdict = verifyLocalOnly(description);
   if (!verdict.ok) {
     throw new PairingError('not-local', reasonMessage(verdict));
   }
@@ -138,7 +183,7 @@ export async function decodePairing(
     k: envelope.k,
     s: typeof envelope.s === 'string' ? envelope.s.slice(0, 16) : '',
     n: typeof envelope.n === 'string' ? sanitiseName(envelope.n) : '',
-    d: envelope.d,
+    d: description,
     ...(issued !== null ? { t: issued } : {}),
   };
 }

@@ -139,7 +139,12 @@ describe('monitor mode', () => {
     await pasteInto(screen.getByLabelText(ja['pairing.manualPlaceholder']), hostile);
     await userEvent.click(screen.getByRole('button', { name: ja['pairing.manualSubmit'] }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(ja['pairing.error.notLocal']);
+    // The auto-started scanner may raise its own alert alongside this one.
+    await waitFor(() =>
+      expect(screen.getAllByRole('alert').some((node) => node.textContent?.includes(ja['pairing.error.notLocal']))).toBe(
+        true,
+      ),
+    );
     expect(screen.queryByRole('tab', { name: /evil/ })).not.toBeInTheDocument();
   });
 
@@ -220,7 +225,8 @@ describe('camera mode', () => {
     await screen.findByTestId('reply-card');
     await userEvent.click(screen.getByRole('button', { name: ja['pairing.reply.copy'] }));
     const blob = (navigator.clipboard.writeText as ReturnType<typeof vi.fn>).mock.calls.at(-1)![0] as string;
-    const envelope = await decodePairing(blob, 'reply');
+    // The reply is diffed against the offer, so decoding needs that offer.
+    const envelope = await decodePairing(blob, 'reply', { base: makeSdp() });
     expect(envelope.s).toBe('sess1');
   });
 
@@ -332,7 +338,7 @@ describe('end-to-end pairing', () => {
 
     // 3. The reply is a valid, local-only answer for the same session.
     const inviteEnvelope = await decodePairing(invitePayload!.blob, 'invite');
-    const replyEnvelope = await decodePairing(replyBlob, 'reply');
+    const replyEnvelope = await decodePairing(replyBlob, 'reply', { base: inviteEnvelope.d });
     expect(replyEnvelope.s).toBe(inviteEnvelope.s);
     expect(replyEnvelope.d).toContain('a=ice-ufrag:');
   });

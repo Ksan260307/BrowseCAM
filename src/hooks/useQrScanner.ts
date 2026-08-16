@@ -10,8 +10,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { barcodeDetectorAvailable, decodeQrFromImageData, decodeWithBarcodeDetector } from '../lib/qr';
 import { describeMediaError } from '../lib/camera';
 
-export const SCAN_INTERVAL_MS = 220;
-export const SCAN_WIDTH = 640;
+export const SCAN_INTERVAL_MS = 150;
+/**
+ * Decode at up to this width.
+ *
+ * Downscaling too aggressively is what makes a laptop webcam miss a code held
+ * at arm's length, so the frame is passed to the decoder close to full size.
+ */
+export const SCAN_WIDTH = 1280;
 
 export interface QrScannerApi {
   active: boolean;
@@ -89,7 +95,13 @@ export function useQrScanner(options: UseQrScannerOptions): QrScannerApi {
     setError(null);
     try {
       const stream = await getUserMedia({
-        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } },
+        // Ask for as much detail as the device will give: the code being read
+        // is on a phone screen a foot away, not a poster across the room.
+        video: {
+          facingMode: { ideal: 'environment' },
+          width: { ideal: 1920 },
+          height: { ideal: 1080 },
+        },
         audio: false,
       });
       streamRef.current = stream;

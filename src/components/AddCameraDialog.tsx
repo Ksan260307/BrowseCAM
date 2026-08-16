@@ -1,7 +1,8 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 
 import { useI18n } from '../i18n/I18nProvider';
 import { useQrScanner } from '../hooks/useQrScanner';
+import { ChunkCollector, type CollectorProgress } from '../lib/chunk';
 import { payloadWeight } from '../lib/codec';
 import { buildInviteUrl } from '../lib/pairing';
 import type { PendingPairing } from '../hooks/useMonitor';
@@ -24,19 +25,45 @@ export function AddCameraDialog({ open, pending, error, busy, onSubmit, onClose,
   const { t } = useI18n();
   const [manual, setManual] = useState('');
   const [copied, setCopied] = useState(false);
+  const [progress, setProgress] = useState<CollectorProgress>({ received: 0, total: 0 });
 
-  const scanner = useQrScanner({
-    onResult: (text) => {
+  // The reply arrives as several codes shown in turn, so scan results are fed
+  // through a collector rather than submitted one by one.
+  const collector = useMemo(() => new ChunkCollector(), []);
+  const submitRef = useRef(onSubmit);
+  submitRef.current = onSubmit;
+
+  const handleScan = useCallback(
+    (text: string) => {
+      const assembled = collector.accept(text);
+      setProgress(collector.progress);
+      if (assembled === null) return;
       scanner.stop();
-      void onSubmit(text);
+      void submitRef.current(assembled);
     },
-  });
+    // `scanner` is created below and is stable for the component's lifetime.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [collector],
+  );
 
-  // Release the scanning camera whenever the dialog goes away.
-  const { stop } = scanner;
+  const scanner = useQrScanner({ onResult: handleScan });
+
+  // The scanner runs itself: by the time the phone has answered, the monitor
+  // is already looking, so the user only has to hold the phone up.
+  const { start, stop, active } = scanner;
   useEffect(() => {
-    if (!open) stop();
-  }, [open, stop]);
+    if (!open) {
+      stop();
+      return;
+    }
+    if (pending && !active) void start();
+  }, [open, pending, active, start, stop]);
+
+  // A fresh pairing must not inherit half-read pieces from the previous one.
+  useEffect(() => {
+    collector.reset();
+    setProgress({ received: 0, total: 0 });
+  }, [collector, pending?.id]);
 
   if (!open) return null;
 
@@ -97,7 +124,14 @@ export function AddCameraDialog({ open, pending, error, busy, onSubmit, onClose,
 
         <section className="pairing__step">
           <h3 className="pairing__stepTitle">{t('pairing.step2')}</h3>
-          <p className="pairing__hint">{t('pairing.step2hint')}</p>
+          <p className="pairing__hint">
+            {scanner.active ? t('pairing.step2watching') : t('pairing.step2hint')}
+          </p>
+          {progress.total > 0 && progress.received < progress.total && (
+            <p className="pairing__hint pairing__progress" data-testid="scan-progress">
+              {t('pairing.progress', { received: progress.received, total: progress.total })}
+            </p>
+          )}
 
           <div className="pairing__scanner">
             <video
@@ -118,7 +152,7 @@ export function AddCameraDialog({ open, pending, error, busy, onSubmit, onClose,
 
           <button
             type="button"
-            className="button button--primary"
+            className="button"
             onClick={() => (scanner.active ? scanner.stop() : void scanner.start())}
             disabled={busy || !pending}
           >

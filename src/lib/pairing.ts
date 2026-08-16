@@ -1,0 +1,232 @@
+/**
+ * Pairing payloads: the only thing that ever leaves a device out-of-band.
+ *
+ * The monitor produces an *invite* (an SDP offer). The camera scans it and
+ * produces a *reply* (an SDP answer). Both are wrapped in a tiny envelope so a
+ * scanned code can be identified before anything is fed to WebRTC.
+ */
+
+import { CodecError, decodePayload, encodePayload } from './codec';
+import { minifySdp, verifyLocalOnly, type SdpVerdict } from './sdp';
+
+/** Bumped when the envelope shape changes incompatibly. */
+export const PAIRING_VERSION = 1;
+
+export const INVITE_PARAM = 'i';
+export const REPLY_PARAM = 'a';
+
+/**
+ * How long a pairing code stays usable.
+ *
+ * A QR photographed off someone's screen should not still work tomorrow, and
+ * the ICE credentials inside it are stale long before that anyway.
+ */
+export const PAIRING_TTL_MS = 10 * 60 * 1000;
+
+/** Refuse to even decode anything longer than this. */
+export const MAX_BLOB_CHARS = 16_384;
+
+export type PairingKind = 'invite' | 'reply';
+
+export interface PairingEnvelope {
+  v: number;
+  k: PairingKind;
+  /** Session id, so a stale code cannot be replayed into a fresh link. */
+  s: string;
+  /** Display name of the sender. */
+  n: string;
+  /** The SDP itself. */
+  d: string;
+  /** Milliseconds since the epoch when this code was minted. */
+  t?: number;
+}
+
+export class PairingError extends Error {
+  readonly code: 'malformed' | 'version' | 'kind' | 'not-local' | 'expired' | 'too-large';
+
+  constructor(code: PairingError['code'], message: string) {
+    super(message);
+    this.name = 'PairingError';
+    this.code = code;
+  }
+}
+
+export function newSessionId(random: () => number = Math.random): string {
+  // 8 chars of base36 is plenty to tell two pairing attempts apart.
+  return Math.floor(random() * 0xffffffff)
+    .toString(36)
+    .padStart(7, '0')
+    .slice(0, 8);
+}
+
+export async function encodePairing(
+  envelope: PairingEnvelope,
+  now: number = Date.now(),
+): Promise<string> {
+  const compact: PairingEnvelope = {
+    ...envelope,
+    d: minifySdp(envelope.d),
+    t: envelope.t ?? now,
+  };
+  return encodePayload(JSON.stringify(compact));
+}
+
+export async function decodePairing(
+  blob: string,
+  expected?: PairingKind,
+  options: { now?: number; ttlMs?: number } = {},
+): Promise<PairingEnvelope> {
+  if (typeof blob !== 'string' || blob.length === 0) {
+    throw new PairingError('malformed', 'pairing code is empty');
+  }
+  if (blob.length > MAX_BLOB_CHARS) {
+    throw new PairingError('too-large', 'pairing code is far larger than any real one');
+  }
+  let text: string;
+  try {
+    text = await decodePayload(blob);
+  } catch (error) {
+    throw new PairingError('malformed', error instanceof CodecError ? error.message : 'unreadable pairing code');
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new PairingError('malformed', 'pairing code is not valid JSON');
+  }
+
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new PairingError('malformed', 'pairing code has the wrong shape');
+  }
+  const envelope = parsed as Partial<PairingEnvelope>;
+  if (typeof envelope.v !== 'number') {
+    throw new PairingError('malformed', 'pairing code has no version');
+  }
+  if (envelope.v !== PAIRING_VERSION) {
+    throw new PairingError('version', `pairing code version ${envelope.v} is not supported`);
+  }
+  if (envelope.k !== 'invite' && envelope.k !== 'reply') {
+    throw new PairingError('kind', 'pairing code has an unknown kind');
+  }
+  if (expected && envelope.k !== expected) {
+    throw new PairingError('kind', `expected ${expected} but received ${envelope.k}`);
+  }
+  if (typeof envelope.d !== 'string' || !envelope.d) {
+    throw new PairingError('malformed', 'pairing code carries no session description');
+  }
+
+  const verdict: SdpVerdict = verifyLocalOnly(envelope.d);
+  if (!verdict.ok) {
+    throw new PairingError('not-local', reasonMessage(verdict));
+  }
+
+  // A timestamp is optional so older codes stay readable, but a present and
+  // stale one is refused: that is a photographed screen, not a live pairing.
+  const issued = typeof envelope.t === 'number' && Number.isFinite(envelope.t) ? envelope.t : null;
+  if (issued !== null) {
+    const now = options.now ?? Date.now();
+    const ttl = options.ttlMs ?? PAIRING_TTL_MS;
+    // A little slack forward covers clocks that disagree between devices.
+    if (now - issued > ttl || issued - now > ttl) {
+      throw new PairingError('expired', 'pairing code has expired; start again');
+    }
+  }
+
+  return {
+    v: envelope.v,
+    k: envelope.k,
+    s: typeof envelope.s === 'string' ? envelope.s.slice(0, 16) : '',
+    n: typeof envelope.n === 'string' ? sanitiseName(envelope.n) : '',
+    d: envelope.d,
+    ...(issued !== null ? { t: issued } : {}),
+  };
+}
+
+function reasonMessage(verdict: SdpVerdict): string {
+  switch (verdict.reason) {
+    case 'not-sdp':
+      return 'pairing code does not contain a session description';
+    case 'no-candidates':
+      return 'pairing code contains no network route';
+    case 'relay-candidate':
+      return 'pairing code asks to route through a relay outside the local network';
+    case 'too-large':
+      return 'session description is implausibly large';
+    default:
+      return `pairing code points outside the local network (${verdict.offending?.address ?? 'unknown'})`;
+  }
+}
+
+/** Strip control characters so a scanned name cannot corrupt the UI. */
+export function sanitiseName(value: string): string {
+  return Array.from(value)
+    .filter((char) => {
+      const code = char.codePointAt(0) ?? 0;
+      return code >= 0x20 && code !== 0x7f;
+    })
+    .join('')
+    .trim()
+    .slice(0, 32);
+}
+
+/**
+ * Build the URL a camera device opens after scanning the monitor's QR code.
+ *
+ * The payload rides in the hash fragment on purpose: fragments are never sent
+ * to a server, so even though the page itself is served from GitHub Pages, the
+ * pairing data never leaves the two devices.
+ */
+export function buildInviteUrl(base: string, blob: string): string {
+  const url = new URL(base);
+  url.hash = `${INVITE_PARAM}=${blob}`;
+  url.search = '';
+  return url.toString();
+}
+
+export function buildReplyUrl(base: string, blob: string): string {
+  const url = new URL(base);
+  url.hash = `${REPLY_PARAM}=${blob}`;
+  url.search = '';
+  return url.toString();
+}
+
+export interface ScannedPayload {
+  kind: PairingKind;
+  blob: string;
+}
+
+/**
+ * Pull a pairing blob out of whatever was scanned or pasted.
+ *
+ * Accepts a full invite URL, a bare `i=...` fragment, or the raw blob, so the
+ * paste-as-fallback path is forgiving about what the user hands it.
+ */
+export function extractPayload(input: string): ScannedPayload | null {
+  if (typeof input !== 'string') return null;
+  const text = input.trim();
+  if (!text || text.length > MAX_BLOB_CHARS + 512) return null;
+
+  const hashIndex = text.indexOf('#');
+  const fragment = hashIndex >= 0 ? text.slice(hashIndex + 1) : text;
+
+  const match = /^([ia])=(.+)$/s.exec(fragment.trim());
+  if (match) {
+    return {
+      kind: match[1] === INVITE_PARAM ? 'invite' : 'reply',
+      blob: match[2].trim(),
+    };
+  }
+  // A bare blob: the caller decides what it expected.
+  if (/^[a-zA-Z0-9\-_]+$/.test(fragment.trim()) && fragment.trim().length > 8) {
+    return { kind: 'invite', blob: fragment.trim() };
+  }
+  return null;
+}
+
+/** Read the invite out of `location.hash` on first load. */
+export function readInviteFromHash(hash: string): string | null {
+  const payload = extractPayload(hash);
+  if (!payload || payload.kind !== 'invite') return null;
+  return payload.blob;
+}

@@ -66,7 +66,7 @@ export const en: Record<TranslationKey, string> = {
   'pairing.error.expired': 'The pairing expired. Please start again.',
   'pairing.error.mismatch': 'That code belongs to a different pairing. Start again.',
   'pairing.error.malformed': 'That code could not be read.',
-  'pairing.error.notLocal': 'The code routes outside your network. Connection refused.',
+  'pairing.error.notLocal': 'No route on this network. Check that both devices are on the same Wi-Fi (turning off mobile data on the phone often helps).',
   'pairing.error.version': 'Code version mismatch. Reload the page on both devices.',
   'pairing.error.kind': 'Wrong kind of code. Check the step you are on.',
   'pairing.error.full': 'The camera limit has been reached.',
